@@ -1,0 +1,53 @@
+pipeline {
+    agent {
+        label 'SAMPLE'
+    }
+
+    environment {
+        JAVA_HOME = '/usr/lib/jvm/java-21-openjdk-21.0.13.1.2-1.2.el9.x86_64'
+        PATH = "${JAVA_HOME}/bin:${env.PATH}"
+    }
+
+    tools {
+        maven 'Maven-3'
+    }
+
+    stages {
+        stage('Checkout') {
+            steps {
+                git branch: 'main',
+                    url: 'https://github.com/Miashasheik/java-maven-cicd.git'
+            }
+        }
+
+        stage('Verify Java') {
+            steps {
+                sh '''
+                    echo "Checking Java version"
+                    java -version
+
+                    echo "Checking Java compiler"
+                    javac -version
+
+                    echo "JAVA_HOME:"
+                    echo $JAVA_HOME
+                '''
+            }
+        }
+
+        stage('Build') {
+            steps {
+                dir('task-manager') {
+                    sh 'mvn clean package'
+                }
+            }
+        }
+    }
+
+    post {
+        success {
+            archiveArtifacts artifacts: 'task-manager/target/*.jar',
+                             fingerprint: true
+        }
+    }
+}
