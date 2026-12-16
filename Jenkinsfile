@@ -47,6 +47,13 @@ pipeline {
                 dir('task-manager') {
                     withSonarQubeEnv('SonarQube-Server') {
                         sh '''
+                    if [ -n "$SONAR_AUTH_TOKEN" ]; then
+                    echo "SONAR_AUTH_TOKEN is available"
+                 else
+                    echo "SONAR_AUTH_TOKEN is EMPTY"
+                    fi
+            '''
+                        sh '''
                     mvn -B org.sonarsource.scanner.maven:sonar-maven-plugin:sonar \
                         -Dsonar.token="${SONAR_AUTH_TOKEN}" \
                         -Dsonar.projectKey=Task-Manager \
