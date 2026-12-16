@@ -42,6 +42,20 @@ pipeline {
                 }
             }
         }
+        stage('SonarQube Analysis') {
+            steps {
+                dir('task-manager') {
+                    withSonarQubeEnv('SonarQube-Server') {
+                        sh '''
+                            mvn -B org.sonarsource.scanner.maven:sonar-maven-plugin:sonar \
+                                -Dsonar.projectKey=Task-Manager \
+                                -Dsonar.projectName="Task Manager"
+                        '''
+                    }
+                }
+            }
+        }
+
         stage('Build') {
             steps {
                 dir('task-manager') {
