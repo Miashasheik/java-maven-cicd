@@ -35,6 +35,13 @@ pipeline {
             }
         }
 
+        stage('Test') {
+            steps {
+                dir('task-manager') {
+                    sh 'mvn test'
+                }
+            }
+        }
         stage('Build') {
             steps {
                 dir('task-manager') {
