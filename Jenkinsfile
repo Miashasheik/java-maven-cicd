@@ -47,10 +47,11 @@ pipeline {
                 dir('task-manager') {
                     withSonarQubeEnv('SonarQube-Server') {
                         sh '''
-                            mvn -B org.sonarsource.scanner.maven:sonar-maven-plugin:sonar \
-                                -Dsonar.projectKey=Task-Manager \
-                                -Dsonar.projectName="Task Manager"
-                        '''
+                    mvn -B org.sonarsource.scanner.maven:sonar-maven-plugin:sonar \
+                        -Dsonar.token="${SONAR_AUTH_TOKEN}" \
+                        -Dsonar.projectKey=Task-Manager \
+                        -Dsonar.projectName="Task Manager"
+                '''
                     }
                 }
             }
