@@ -52,9 +52,13 @@ pipeline {
     }
 
     post {
+        always {
+            junit 'task-manager/target/surefire-reports/*.xml'
+        }
+
         success {
             archiveArtifacts artifacts: 'task-manager/target/*.jar',
-                             fingerprint: true
+                         fingerprint: true
         }
     }
 }
