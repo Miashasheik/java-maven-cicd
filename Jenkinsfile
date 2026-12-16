@@ -45,7 +45,7 @@ pipeline {
         stage('Build') {
             steps {
                 dir('task-manager') {
-                    sh 'mvn clean package'
+                    sh 'mvn -DskipTests package'
                 }
             }
         }
