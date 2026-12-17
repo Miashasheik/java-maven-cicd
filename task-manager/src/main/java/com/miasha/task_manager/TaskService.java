@@ -35,4 +35,5 @@ public class TaskService {
     public void testCodeQuality() {
     System.out.println("Testing SonarQube quality gate");
 }
+
 }
