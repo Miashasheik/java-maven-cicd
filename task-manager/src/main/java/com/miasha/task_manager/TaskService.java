@@ -17,9 +17,7 @@ public class TaskService {
     private static final Logger logger =
     LoggerFactory.getLogger(TaskService.class);
 
-public void testCodeQuality() {
-    logger.info("Testing SonarQube quality gate");
-} 
+
     public List<Task> getAllTasks() {
         return tasks;
     }
