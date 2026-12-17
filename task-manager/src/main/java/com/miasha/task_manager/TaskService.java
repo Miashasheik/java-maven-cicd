@@ -11,7 +11,13 @@ public class TaskService {
     private final List<Task> tasks = new ArrayList<>();
     private Long nextId = 1L;
     private static final int MAX_TASKS = 100;
-    private String unusedMessage = "Testing SonarQube";  
+    private String unusedMessage = "Testing SonarQube"; 
+    private static final Logger logger =
+    LoggerFactory.getLogger(TaskService.class);
+
+public void testCodeQuality() {
+    logger.info("Testing SonarQube quality gate");
+} 
     public List<Task> getAllTasks() {
         return tasks;
     }
@@ -33,8 +39,8 @@ public class TaskService {
         tasks.removeIf(task -> task.getId().equals(id));   
     }
 
-    public void testCodeQuality() {
-    System.out.println("Testing SonarQube quality gate");
+   public void testCodeQuality() {
+    logger.info("Testing SonarQube quality gate");
 }
 
 }
