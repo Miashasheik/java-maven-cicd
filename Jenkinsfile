@@ -108,6 +108,22 @@ pipeline {
                 sh 'docker push $DOCKER_IMAGE:$BUILD_NUMBER'
             }
         }
+
+        stage('Docker Deploy') {
+            steps {
+                sh '''
+            docker stop task-manager || true
+            docker rm task-manager || true
+
+            docker pull $DOCKER_IMAGE:$BUILD_NUMBER
+
+            docker run -d \
+                --name task-manager \
+                -p 8080:8080 \
+                $DOCKER_IMAGE:$BUILD_NUMBER
+        '''
+            }
+        }
     }
 
     post {
