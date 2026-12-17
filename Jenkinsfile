@@ -6,6 +6,7 @@ pipeline {
     environment {
         JAVA_HOME = '/usr/lib/jvm/java-21-openjdk-21.0.13.1.2-1.2.el9.x86_64'
         PATH = "${JAVA_HOME}/bin:${env.PATH}"
+        DOCKER_IMAGE = 'maahirasheik/task-manager'
     }
 
     tools {
@@ -84,7 +85,7 @@ pipeline {
             steps {
                 dir('task-manager') {
                     sh '''
-                        docker build -t maahirasheik/task-manager:${BUILD_NUMBER} .
+                        docker build -t $DOCKER_IMAGE:$BUILD_NUMBER .' 
                     '''
                 }
             }
