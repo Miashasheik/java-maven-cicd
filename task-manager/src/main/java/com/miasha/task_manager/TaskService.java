@@ -10,7 +10,7 @@ public class TaskService {
 
     private final List<Task> tasks = new ArrayList<>();
     private Long nextId = 1L;
-
+    private static final int MAX_TASKS = 100;
     public List<Task> getAllTasks() {
         return tasks;
     }
