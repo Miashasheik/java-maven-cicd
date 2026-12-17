@@ -45,7 +45,7 @@ public class TaskService {
 
 public void demonstrateBug() {
     String name = null;
-    logger.info("Name length: {}", name.length());
+    System.out.println(name.length());
 }
 
 
