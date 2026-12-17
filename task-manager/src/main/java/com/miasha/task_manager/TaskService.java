@@ -44,6 +44,7 @@ public class TaskService {
 }
 
 public void demonstrateBug() {
+    String unusedValue = "SonarQube testing";
     String name = null;
     System.out.println(name.length());
 }
