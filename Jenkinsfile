@@ -84,9 +84,7 @@ pipeline {
         stage('Docker Build') {
             steps {
                 dir('task-manager') {
-                    sh '''
-                        docker build -t $DOCKER_IMAGE:$BUILD_NUMBER .' 
-                    '''
+                    sh 'docker build -t $DOCKER_IMAGE:$BUILD_NUMBER .'
                 }
             }
         }
@@ -100,10 +98,7 @@ pipeline {
                 passwordVariable: 'DOCKER_PASS'
             )
         ]) {
-                    sh '''
-                echo "$DOCKER_PASS" | docker login \
-                    -u "$DOCKER_USER" --password-stdin
-            '''
+                    sh 'echo "$DOCKER_PASS" | docker login -u "$DOCKER_USER" --password-stdin'
                 }
             }
         }
