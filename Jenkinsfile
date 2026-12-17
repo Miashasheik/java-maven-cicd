@@ -81,6 +81,16 @@ pipeline {
         }
     }
 
+        stage('Docker Build') {
+            steps {
+                dir('task-manager') {
+                    sh '''
+                        docker build -t maahirasheik/task-manager:${BUILD_NUMBER} .
+                    '''
+                }
+            }
+        }
+
     post {
         always {
             junit 'task-manager/target/surefire-reports/*.xml'
