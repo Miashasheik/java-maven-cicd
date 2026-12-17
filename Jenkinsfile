@@ -79,7 +79,7 @@ pipeline {
                 }
             }
         }
-    }
+
 
         stage('Docker Build') {
             steps {
@@ -90,6 +90,8 @@ pipeline {
                 }
             }
         }
+
+    }
 
     post {
         always {
