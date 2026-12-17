@@ -43,4 +43,9 @@ public class TaskService {
     logger.info("Testing SonarQube quality gate");
 }
 
+public void demonstrateBug() {
+    String name = null;
+    System.out.println(name.length());
+}
+
 }
