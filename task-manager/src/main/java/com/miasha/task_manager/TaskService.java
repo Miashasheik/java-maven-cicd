@@ -29,6 +29,10 @@ public class TaskService {
     }
 
     public void deleteTask(Long id) {
-        tasks.removeIf(task -> task.getId().equals(id));
+        tasks.removeIf(task -> task.getId().equals(id));   
     }
+
+    public void testCodeQuality() {
+    System.out.println("Testing SonarQube quality gate");
+}
 }
