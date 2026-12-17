@@ -48,4 +48,5 @@ public void demonstrateBug() {
     logger.info("Name length: {}", name.length());
 }
 
+
 }
