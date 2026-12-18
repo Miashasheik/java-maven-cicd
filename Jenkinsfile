@@ -102,6 +102,7 @@ pipeline {
             }
         }
 
+        
         stage('Rolling Deploy') {
             steps {
                 sh '''
@@ -117,7 +118,7 @@ pipeline {
                         PORT1="$1"
                         PORT2="${2:-}"
 
-                                                {
+                        {
                             cat <<'NGINX'
 user nginx;
 worker_processes auto;
@@ -146,24 +147,6 @@ NGINX
 
                             cat <<'NGINX'
     }
-
-    server {
-        listen 80 default_server;
-        listen [::]:80 default_server;
-        server_name _;
-
-        location / {
-            proxy_pass http://task_manager;
-            proxy_next_upstream error timeout http_502 http_503 http_504;
-            proxy_set_header Host $host;
-            proxy_set_header X-Real-IP $remote_addr;
-            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        }
-    }
-}
-NGINX
-                        } > "$CONFIG"
-            }
 
     server {
         listen 80 default_server;
@@ -294,7 +277,6 @@ NGINX
             }
         }
     }
-
     post {
         always {
             junit 'task-manager/target/surefire-reports/*.xml'
