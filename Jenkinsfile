@@ -114,7 +114,7 @@ pipeline {
 
             docker pull "$IMAGE"
 
-            # Identify which environment currently receives traffic.
+            # Identify the inactive environment.
             if grep -q 'server 127.0.0.1:8083;' /etc/nginx/nginx.conf; then
                 TARGET_NAME="task-manager-1"
                 TARGET_PORT="8081"
@@ -125,18 +125,18 @@ pipeline {
                 TARGET_ENV="GREEN"
             fi
 
-            echo "Deploying to inactive environment: $TARGET_ENV"
+            echo "Target environment: $TARGET_ENV"
 
-            # Deploy the new version without touching the live environment.
+            # Deploy the new version to the inactive environment.
             docker rm -f "$TARGET_NAME" >/dev/null 2>&1 || true
 
             docker run -d \
-              --restart unless-stopped \
-              --name "$TARGET_NAME" \
-              -p "127.0.0.1:${TARGET_PORT}:8080" \
-              "$IMAGE"
+                --restart unless-stopped \
+                --name "$TARGET_NAME" \
+                -p "127.0.0.1:${TARGET_PORT}:8080" \
+                "$IMAGE"
 
-            # Wait for the new environment to become healthy.
+            # Health check the new application.
             HEALTHY=0
 
             for ATTEMPT in $(seq 1 30); do
@@ -152,12 +152,13 @@ pipeline {
             if [ "$HEALTHY" -ne 1 ]; then
                 echo "New environment health check failed"
                 docker logs "$TARGET_NAME" || true
+                docker rm -f "$TARGET_NAME" >/dev/null 2>&1 || true
                 exit 1
             fi
 
             echo "$TARGET_ENV is healthy"
 
-            # Generate Nginx configuration for the new active environment.
+            # Generate the new Nginx configuration.
             {
                 cat <<'NGINX'
 user nginx;
@@ -181,7 +182,9 @@ http {
 
     upstream task_manager {
 NGINX
+
                 echo "        server 127.0.0.1:${TARGET_PORT};"
+
                 cat <<'NGINX'
     }
 
@@ -194,6 +197,7 @@ NGINX
 
         location / {
             proxy_pass http://task_manager;
+            proxy_next_upstream error timeout http_502 http_503 http_504;
             proxy_set_header Host $host;
             proxy_set_header X-Real-IP $remote_addr;
             proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
@@ -203,30 +207,73 @@ NGINX
 NGINX
             } > "$CONFIG"
 
-            # Validate and switch traffic.
-            sudo -n cp -a /etc/nginx/nginx.conf /etc/nginx/nginx.conf.backup
+            # Back up the current live Nginx configuration.
+            sudo -n cp -a /etc/nginx/nginx.conf \
+                /etc/nginx/nginx.conf.backup
+
+            # Apply the new configuration.
             sudo -n install -m 644 "$CONFIG" /etc/nginx/nginx.conf
 
+            # Validate Nginx before switching traffic.
             if ! sudo -n nginx -t; then
-                sudo -n cp -a /etc/nginx/nginx.conf.backup /etc/nginx/nginx.conf
+                echo "Nginx validation failed. Restoring previous configuration."
+
+                sudo -n cp -a /etc/nginx/nginx.conf.backup \
+                    /etc/nginx/nginx.conf
+
                 exit 1
             fi
 
+            # Reload Nginx to switch traffic.
             if ! sudo -n systemctl reload nginx; then
-                sudo -n cp -a /etc/nginx/nginx.conf.backup /etc/nginx/nginx.conf
+                echo "Nginx reload failed. Rolling back."
+
+                sudo -n cp -a /etc/nginx/nginx.conf.backup \
+                    /etc/nginx/nginx.conf
+
                 sudo -n systemctl reload nginx || true
+
                 exit 1
             fi
 
-            # Verify traffic through Nginx.
-            curl -fsS http://127.0.0.1/ >/dev/null
+            echo "Traffic switched to $TARGET_ENV"
 
-            # Retain one Blue container for rollback after the first Green cutover.
+            # Verify the application through Nginx.
+            HEALTHY=0
+
+            for ATTEMPT in $(seq 1 10); do
+                if curl -fsS http://127.0.0.1/ >/dev/null; then
+                    HEALTHY=1
+                    break
+                fi
+
+                echo "Waiting for Nginx traffic..."
+                sleep 2
+            done
+
+            # Roll back if traffic verification fails.
+            if [ "$HEALTHY" -ne 1 ]; then
+                echo "Traffic verification failed. Rolling back!"
+
+                sudo -n cp -a /etc/nginx/nginx.conf.backup \
+                    /etc/nginx/nginx.conf
+
+                sudo -n nginx -t
+                sudo -n systemctl reload nginx
+
+                exit 1
+            fi
+
+            echo "Traffic verification successful"
+
+            # Remove redundant second Blue replica after first Green cutover.
             if [ "$TARGET_ENV" = "GREEN" ]; then
                 docker rm -f task-manager-2 >/dev/null 2>&1 || true
             fi
 
-            echo "Blue-Green deployment successful: $TARGET_ENV is LIVE"
+            echo "Blue-Green deployment successful"
+            echo "Active environment: $TARGET_ENV"
+            echo "Active image: $IMAGE"
         '''
             }
         }
