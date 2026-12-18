@@ -118,6 +118,7 @@ pipeline {
             docker pull $DOCKER_IMAGE:$BUILD_NUMBER
 
             docker run -d \
+                --restart unless-stopped \
                 --name task-manager \
                 -p 8080:8080 \
                 $DOCKER_IMAGE:$BUILD_NUMBER
