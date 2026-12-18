@@ -258,6 +258,8 @@ stage('Rolling Deploy') {
         '''
     }
 }
+    }
+
     
 
     post {
@@ -271,4 +273,4 @@ stage('Rolling Deploy') {
         }
     }
     }
-}
+
