@@ -1,3 +1,4 @@
+
 pipeline {
     agent {
         label 'SAMPLE'
@@ -24,14 +25,9 @@ pipeline {
         stage('Verify Java') {
             steps {
                 sh '''
-                    echo "Checking Java version"
                     java -version
-
-                    echo "Checking Java compiler"
                     javac -version
-
-                    echo "JAVA_HOME:"
-                    echo $JAVA_HOME
+                    echo "$JAVA_HOME"
                 '''
             }
         }
@@ -43,23 +39,17 @@ pipeline {
                 }
             }
         }
+
         stage('SonarQube Analysis') {
             steps {
                 dir('task-manager') {
                     withSonarQubeEnv('SonarQube-Server') {
                         sh '''
-                    if [ -n "$SONAR_AUTH_TOKEN" ]; then
-                    echo "SONAR_AUTH_TOKEN is available"
-                 else
-                    echo "SONAR_AUTH_TOKEN is EMPTY"
-                    fi
-            '''
-                        sh '''
-                    mvn -B org.sonarsource.scanner.maven:sonar-maven-plugin:sonar \
-                        -Dsonar.token="${SONAR_AUTH_TOKEN}" \
-                        -Dsonar.projectKey=Task-Manager \
-                        -Dsonar.projectName="Task Manager"
-                '''
+                            mvn -B org.sonarsource.scanner.maven:sonar-maven-plugin:sonar \
+                                -Dsonar.token="${SONAR_AUTH_TOKEN}" \
+                                -Dsonar.projectKey=Task-Manager \
+                                -Dsonar.projectName="Task Manager"
+                        '''
                     }
                 }
             }
@@ -92,13 +82,16 @@ pipeline {
         stage('Docker Hub Login') {
             steps {
                 withCredentials([
-            usernamePassword(
-                credentialsId: 'dockerhub-credentials',
-                usernameVariable: 'DOCKER_USER',
-                passwordVariable: 'DOCKER_PASS'
-            )
-        ]) {
-                    sh 'echo "$DOCKER_PASS" | docker login -u "$DOCKER_USER" --password-stdin'
+                    usernamePassword(
+                        credentialsId: 'dockerhub-credentials',
+                        usernameVariable: 'DOCKER_USER',
+                        passwordVariable: 'DOCKER_PASS'
+                    )
+                ]) {
+                    sh '''
+                        echo "$DOCKER_PASS" |
+                        docker login -u "$DOCKER_USER" --password-stdin
+                    '''
                 }
             }
         }
@@ -109,20 +102,109 @@ pipeline {
             }
         }
 
-        stage('Docker Deploy') {
+        stage('Rolling Deploy') {
             steps {
                 sh '''
-            docker stop task-manager || true
-            docker rm task-manager || true
+                    set -eu
 
-            docker pull $DOCKER_IMAGE:$BUILD_NUMBER
+                    IMAGE="$DOCKER_IMAGE:$BUILD_NUMBER"
 
-            docker run -d \
-                --restart unless-stopped \
-                --name task-manager \
-                -p 8080:8080 \
-                $DOCKER_IMAGE:$BUILD_NUMBER
-        '''
+                    docker pull "$IMAGE"
+
+                    deploy_slot() {
+                        NAME="$1"
+                        PORT="$2"
+
+                        echo "Deploying $IMAGE to $NAME on port $PORT"
+
+                        docker rm -f "$NAME" >/dev/null 2>&1 || true
+
+                        docker run -d \
+                            --restart unless-stopped \
+                            --name "$NAME" \
+                            -p "127.0.0.1:${PORT}:8080" \
+                            "$IMAGE"
+
+                        HEALTHY=0
+
+                        for ATTEMPT in $(seq 1 30); do
+                            if curl -fsS "http://127.0.0.1:${PORT}/" >/dev/null; then
+                                HEALTHY=1
+                                break
+                            fi
+
+                            echo "Waiting for $NAME to become healthy..."
+                            sleep 2
+                        done
+
+                        if [ "$HEALTHY" -ne 1 ]; then
+                            echo "$NAME health check failed"
+                            docker logs "$NAME" || true
+                            exit 1
+                        fi
+
+                        echo "$NAME is healthy"
+                    }
+
+                    # Update first instance while second continues serving.
+                    deploy_slot task-manager-1 8081
+
+                    # Update second instance while first continues serving.
+                    deploy_slot task-manager-2 8082
+
+                    # Validate Nginx configuration.
+                    docker pull nginx:alpine
+
+                    docker run --rm \
+                        --network host \
+                        -v "$WORKSPACE/deploy/nginx.conf:/etc/nginx/conf.d/default.conf:ro" \
+                        nginx:alpine nginx -t
+
+                    # Start Nginx for the first deployment,
+                    # or reload its configuration if already running.
+                    if docker ps --format '{{.Names}}' |
+                        grep -Fxq 'task-manager-nginx'; then
+
+                        docker exec task-manager-nginx nginx -t
+                        docker exec task-manager-nginx nginx -s reload
+
+                    else
+                        docker rm -f task-manager-nginx >/dev/null 2>&1 || true
+
+                        docker run -d \
+                            --restart unless-stopped \
+                            --name task-manager-nginx \
+                            --network host \
+                            -v "$WORKSPACE/deploy/nginx.conf:/etc/nginx/conf.d/default.conf:ro" \
+                            nginx:alpine
+                    fi
+
+                    # Verify the reverse proxy.
+                    HEALTHY=0
+
+                    for ATTEMPT in $(seq 1 30); do
+                        if curl -fsS http://127.0.0.1/ >/dev/null; then
+                            HEALTHY=1
+                            break
+                        fi
+
+                        echo "Waiting for Nginx..."
+                        sleep 2
+                    done
+
+                    if [ "$HEALTHY" -ne 1 ]; then
+                        echo "Nginx health check failed"
+                        docker logs task-manager-nginx || true
+                        exit 1
+                    fi
+
+                    echo "Nginx is healthy"
+
+                    # Remove the previous single-container deployment.
+                    docker rm -f task-manager >/dev/null 2>&1 || true
+
+                    echo "Rolling deployment completed successfully"
+                '''
             }
         }
     }
@@ -134,7 +216,7 @@ pipeline {
 
         success {
             archiveArtifacts artifacts: 'task-manager/target/*.jar',
-                         fingerprint: true
+                fingerprint: true
         }
     }
 }
