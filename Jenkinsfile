@@ -102,165 +102,192 @@ pipeline {
             }
         }
 
-stage('Rolling Deploy') {
-    steps {
-        sh '''
-            set -eu
+        stage('Rolling Deploy') {
+            steps {
+                sh '''
+                    set -eu
 
-            IMAGE="$DOCKER_IMAGE:$BUILD_NUMBER"
-            CONFIG="$WORKSPACE/deploy/nginx.conf"
+                    IMAGE="$DOCKER_IMAGE:$BUILD_NUMBER"
+                    CONFIG="$WORKSPACE/deploy/nginx-runtime.conf"
 
-            docker pull "$IMAGE"
+                    docker pull "$IMAGE"
 
-            # Generate Nginx configuration with one or two active backends.
-            write_nginx_config() {
-                BACKEND1="$1"
-                BACKEND2="${2:-}"
+                    # Generate complete host Nginx configuration.
+                    write_nginx_config() {
+                        PORT1="$1"
+                        PORT2="${2:-}"
 
-                {
-                    echo "upstream task_manager {"
-                    echo "    least_conn;"
-                    echo "    server 127.0.0.1:${BACKEND1};"
+                        {
+                            cat <<'NGINX'
+user nginx;
+worker_processes auto;
+error_log /var/log/nginx/error.log;
+pid /run/nginx.pid;
 
-                    if [ -n "$BACKEND2" ]; then
-                        echo "    server 127.0.0.1:${BACKEND2};"
-                    fi
+events {
+    worker_connections 1024;
+}
 
-                    echo "}"
+http {
+    include /etc/nginx/mime.types;
+    default_type application/octet-stream;
+    sendfile on;
+    keepalive_timeout 65;
 
-                    cat <<'NGINX'
-
-            server {
-                listen 80;
-
-                location / {
-                    proxy_pass http://task_manager;
-                    proxy_next_upstream error timeout invalid_header http_502 http_503 http_504;
-                    proxy_next_upstream_tries 2;
-
-                    proxy_set_header Host $host;
-                    proxy_set_header X-Real-IP $remote_addr;
-                    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-                }
-            }
+            upstream task_manager {
+                least_conn;
             NGINX
-                } > "$CONFIG"
+
+                            echo "    server 127.0.0.1:${PORT1};"
+
+                            if [ -n "$PORT2" ]; then
+                                echo "    server 127.0.0.1:${PORT2};"
+                            fi
+
+                            cat <<'NGINX'
             }
 
-            # Start Nginx or safely reload its configuration.
-            apply_nginx_config() {
-                if docker ps --format '{{.Names}}' |
-                    grep -Fxq 'task-manager-nginx'; then
+    server {
+        listen 80 default_server;
+        listen [::]:80 default_server;
+        server_name _;
 
-                    docker exec task-manager-nginx nginx -t
-                    docker exec task-manager-nginx nginx -s reload
-
-                else
-                    docker run -d \
-                        --restart unless-stopped \
-                        --name task-manager-nginx \
-                        --network host \
-                        -v "$CONFIG:/etc/nginx/conf.d/default.conf:ro" \
-                        nginx:alpine
-
-                    docker exec task-manager-nginx nginx -t
-                fi
-            }
-
-            # Deploy one application instance and check its health.
-            deploy_slot() {
-                NAME="$1"
-                PORT="$2"
-
-                echo "Deploying $IMAGE to $NAME"
-
-                docker rm -f "$NAME" >/dev/null 2>&1 || true
-
-                docker run -d \
-                    --restart unless-stopped \
-                    --name "$NAME" \
-                    -p "127.0.0.1:${PORT}:8080" \
-                    "$IMAGE"
-
-                HEALTHY=0
-
-                for ATTEMPT in $(seq 1 30); do
-                    if curl -fsS "http://127.0.0.1:${PORT}/" >/dev/null; then
-                        HEALTHY=1
-                        break
-                    fi
-
-                    echo "Waiting for $NAME..."
-                    sleep 2
-                done
-
-                if [ "$HEALTHY" -ne 1 ]; then
-                    echo "ERROR: $NAME failed health check"
-                    docker logs "$NAME" || true
-                    return 1
-                fi
-
-                echo "$NAME is healthy"
-            }
-
-            # FIRST DEPLOYMENT: preserve the existing application on port 8080.
-            if ! docker ps --format '{{.Names}}' |
-                grep -Fxq 'task-manager-nginx'; then
-
-                echo "Initial migration to Nginx"
-
-                deploy_slot task-manager-1 8081
-
-                # Switch public traffic to the first healthy instance.
-                write_nginx_config 8081
-                apply_nginx_config
-
-                # First instance serves traffic while second starts.
-                deploy_slot task-manager-2 8082
-
-                write_nginx_config 8081 8082
-                apply_nginx_config
-
-            else
-
-                echo "Rolling update of existing application"
-
-                # Remove instance 1 from traffic.
-                write_nginx_config 8082
-                apply_nginx_config
-
-                # Replace instance 1 while instance 2 serves traffic.
-                deploy_slot task-manager-1 8081
-
-                # Return both healthy instances to traffic.
-                write_nginx_config 8081 8082
-                apply_nginx_config
-
-                # Remove instance 2 from traffic.
-                write_nginx_config 8081
-                apply_nginx_config
-
-                # Replace instance 2 while instance 1 serves traffic.
-                deploy_slot task-manager-2 8082
-
-                # Restore load balancing.
-                write_nginx_config 8081 8082
-                apply_nginx_config
-            fi
-
-            # Verify public-facing reverse proxy.
-            curl -fsS http://127.0.0.1/ >/dev/null
-
-            # Remove old single-container deployment only after Nginx works.
-            docker rm -f task-manager >/dev/null 2>&1 || true
-
-            echo "Rolling deployment completed successfully"
-        '''
+        location / {
+            proxy_pass http://task_manager;
+            proxy_next_upstream error timeout http_502 http_503 http_504;
+            proxy_set_header Host $host;
+            proxy_set_header X-Real-IP $remote_addr;
+            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        }
     }
 }
+NGINX
+                        } > "$CONFIG"
+                    }
+
+                    # Install configuration safely and reload Nginx.
+                    apply_nginx_config() {
+                        sudo -n cp -a /etc/nginx/nginx.conf \
+                            /etc/nginx/nginx.conf.backup
+
+                        sudo -n install -m 644 "$CONFIG" \
+                            /etc/nginx/nginx.conf
+
+                        if ! sudo -n nginx -t; then
+                            sudo -n cp -a /etc/nginx/nginx.conf.backup \
+                                /etc/nginx/nginx.conf
+                            exit 1
+                        fi
+
+                        sudo -n systemctl reload nginx
+                    }
+
+                    # Start new version and check application health.
+                    deploy_slot() {
+                        NAME="$1"
+                        PORT="$2"
+
+                        echo "Deploying $IMAGE to $NAME"
+
+                        docker rm -f "$NAME" >/dev/null 2>&1 || true
+
+                        docker run -d \
+                            --restart unless-stopped \
+                            --name "$NAME" \
+                            -p "127.0.0.1:${PORT}:8080" \
+                            "$IMAGE"
+
+                        HEALTHY=0
+
+                        for ATTEMPT in $(seq 1 30); do
+                            if curl -fsS "http://127.0.0.1:${PORT}/" \
+                                >/dev/null; then
+                                HEALTHY=1
+                                break
+                            fi
+
+                            echo "Waiting for $NAME..."
+                            sleep 2
+                        done
+
+                        if [ "$HEALTHY" -ne 1 ]; then
+                            echo "Health check failed for $NAME"
+                            docker logs "$NAME" || true
+                            return 1
+                        fi
+
+                        echo "$NAME is healthy"
+                    }
+
+                    # FIRST DEPLOYMENT / MIGRATION
+                    if ! docker inspect task-manager-2 >/dev/null 2>&1; then
+
+                        echo "Starting initial migration to Nginx"
+
+                        # Start first instance while old app remains running.
+                        deploy_slot task-manager-1 8081
+
+                        # Route public traffic to first healthy instance.
+                        write_nginx_config 8081
+                        apply_nginx_config
+
+                        # Start second instance.
+                        deploy_slot task-manager-2 8082
+
+                        # Enable load balancing.
+                        write_nginx_config 8081 8082
+                        apply_nginx_config
+
+                    else
+
+                        echo "Starting rolling update"
+
+                        # Drain instance 1.
+                        write_nginx_config 8082
+                        apply_nginx_config
+
+                        # Update instance 1.
+                        deploy_slot task-manager-1 8081
+
+                        # Bring instance 1 back into traffic.
+                        write_nginx_config 8081 8082
+                        apply_nginx_config
+
+                        # Drain instance 2.
+                        write_nginx_config 8081
+                        apply_nginx_config
+
+                        # Update instance 2.
+                        deploy_slot task-manager-2 8082
+
+                        # Restore both instances.
+                        write_nginx_config 8081 8082
+                        apply_nginx_config
+                    fi
+
+                    # Verify Nginx and application.
+                    curl -fsS http://127.0.0.1/ >/dev/null
+
+                    # Remove previous standalone application.
+                    docker rm -f task-manager >/dev/null 2>&1 || true
+
+                    echo "Rolling deployment successful"
+                '''
+            }
+        }
     }
 
-    
+    post {
+        always {
+            junit 'task-manager/target/surefire-reports/*.xml'
+        }
+
+        success {
+            archiveArtifacts artifacts: 'task-manager/target/*.jar',
+                fingerprint: true
+        }
+    }
+}
 
     post {
         always {
@@ -273,4 +300,3 @@ stage('Rolling Deploy') {
         }
     }
     }
-
