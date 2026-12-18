@@ -117,7 +117,7 @@ pipeline {
                         PORT1="$1"
                         PORT2="${2:-}"
 
-                        {
+                                                {
                             cat <<'NGINX'
 user nginx;
 worker_processes auto;
@@ -134,17 +134,35 @@ http {
     sendfile on;
     keepalive_timeout 65;
 
-            upstream task_manager {
-                least_conn;
-            NGINX
+    upstream task_manager {
+        least_conn;
+NGINX
 
-                            echo "    server 127.0.0.1:${PORT1};"
+                            echo "        server 127.0.0.1:${PORT1};"
 
                             if [ -n "$PORT2" ]; then
-                                echo "    server 127.0.0.1:${PORT2};"
+                                echo "        server 127.0.0.1:${PORT2};"
                             fi
 
                             cat <<'NGINX'
+    }
+
+    server {
+        listen 80 default_server;
+        listen [::]:80 default_server;
+        server_name _;
+
+        location / {
+            proxy_pass http://task_manager;
+            proxy_next_upstream error timeout http_502 http_503 http_504;
+            proxy_set_header Host $host;
+            proxy_set_header X-Real-IP $remote_addr;
+            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        }
+    }
+}
+NGINX
+                        } > "$CONFIG"
             }
 
     server {
