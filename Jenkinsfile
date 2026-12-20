@@ -282,21 +282,20 @@ NGINX
             steps {
                 sshagent(credentials: ['monitoring-ssh-key']) {
                     sh '''
-                        set -eu
+                set -eu
 
-                        echo "Checking application server status in Prometheus..."
+                echo "Checking application server status in Prometheus..."
 
-                        ssh -o BatchMode=yes \
-                            -o StrictHostKeyChecking=yes \
-                            -o UserKnownHostsFile=/home/ec2-user/.ssh/known_hosts \
-                            ec2-user@172.31.0.244 'bash -s' <<'REMOTE'
+                ssh -o BatchMode=yes \
+                    -o StrictHostKeyChecking=yes \
+                    -o UserKnownHostsFile=/home/ec2-user/.ssh/known_hosts \
+                    ec2-user@172.31.0.244 'bash -s' <<'REMOTE'
+set -eu
 
-                        set -eu
-
-                        curl -fsSG \
-                            --data-urlencode 'query=up{job="application_server",instance="172.31.25.23:9100"}' \
-                            http://127.0.0.1:9090/api/v1/query |
-                        python3 -c '
+curl -fsSG \
+    --data-urlencode 'query=up{job="application_server",instance="172.31.25.23:9100"}' \
+    http://127.0.0.1:9090/api/v1/query |
+python3 -c '
 import json
 import sys
 
@@ -309,9 +308,8 @@ if len(results) != 1 or results[0]["value"][1] != "1":
 
 print("SUCCESS: Application server monitoring target is UP")
 '
-
-                        REMOTE
-                    '''
+REMOTE
+            '''
                 }
             }
         }
